@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Hệ thống giám sát điện gia đình</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <div class="sidebar">
+        <div class="logo-container">
+            <img src="logo.png" alt="Logo">
+        </div>        
+        <a href="index.html">Trang Chủ</a>
+        <a href="chart.html">Biểu Đồ</a>
+        <a href="history.html" class="active">Lịch Sử Hoạt Động</a>
+    </div>
+    <div class="content">
+        <h1>Lịch Sử Hoạt Động</h1>
+
+        <div class="filter-container">
+            <label for="dateFilter">Lọc theo ngày:</label>
+            <input type="date" id="dateFilter">
+            <button onclick="filterHistory()">Lọc</button>
+            <button onclick="clearHistory()">Xóa lịch sử</button>
+        </div>
+
+        <table>
+            <thead>
+                <tr>
+                    <th>Tên Thiết Bị</th>
+                    <th>Trạng Thái</th>
+                    <th>Thời Gian</th>
+                </tr>
+            </thead>
+            <tbody id="logTable">
+                </tbody>
+        </table>
+    </div>
+
+    <script src="script.js"></script>
+</body>
+</html>

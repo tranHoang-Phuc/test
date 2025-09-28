@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="vi">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Hệ thống giám sát điện gia đình</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <div class="sidebar">
+      <div class="logo-container">
+        <img src="logo.png" alt="Logo" />
+      </div>
+      <a href="index.html">Trang Chủ</a>
+      <a href="chart.html" class="active">Biểu Đồ</a>
+      <a href="history.html">Lịch Sử Hoạt Động</a>
+    </div>
+
+    <div class="content">
+      <h1>Biểu Đồ Điện Áp và Dòng Điện</h1>
+
+      <div class="filter-container" style="justify-content: center">
+        <label for="device-select">Chọn thiết bị:</label>
+        <select id="device-select">
+          <option value="device1">Thiết Bị 1</option>
+          <option value="device2">Thiết Bị 2</option>
+          <option value="device3">Thiết Bị 3</option>
+          <option value="device4">Thiết Bị 4</option>
+        </select>
+      </div>
+
+      <div style="width: 80%; margin: 20px auto">
+        <h2>Điện Áp (V)</h2>
+        <canvas id="voltageChart"></canvas>
+      </div>
+
+      <div style="width: 80%; margin: 20px auto">
+        <h2>Cường Độ Dòng Điện (A)</h2>
+        <canvas id="currentChart"></canvas>
+      </div>
+    </div>
+
+    <script>
+      const MAX_POINTS = 30;
+
+      // Dữ liệu dùng chung cho 2 chart
+      const labels = [];
+      const voltageData = [];
+      const currentData = [];
+
+      // Chart Điện áp
+      const voltageCtx = document
+        .getElementById("voltageChart")
+        .getContext("2d");
+      const voltageChart = new Chart(voltageCtx, {
+        type: "line",
+        data: {
+          labels,
+          datasets: [
+            {
+              label: "Điện áp (V)",
+              data: voltageData,
+              borderColor: "blue",
+              borderWidth: 2,
+              pointRadius: 0,
+              fill: false,
+              tension: 0.25,
+            },
+          ],
+        },
+        options: {
+          responsive: true,
+          animation: false,
+          scales: { y: { beginAtZero: false } },
+        },
+      });
+
+      // Chart Dòng điện
+      const currentCtx = document
+        .getElementById("currentChart")
+        .getContext("2d");
+      const currentChart = new Chart(currentCtx, {
+        type: "line",
+        data: {
+          labels,
+          datasets: [
+            {
+              label: "Cường độ dòng điện (A)",
+              data: currentData,
+              borderColor: "red",
+              borderWidth: 2,
+              pointRadius: 0,
+              fill: false,
+              tension: 0.25,
+            },
+          ],
+        },
+        options: {
+          responsive: true,
+          animation: false,
+          scales: { y: { beginAtZero: true } },
+        },
+      });
+
+      // Chọn thiết bị
+      let selectedDevice = "device1";
+      document
+        .getElementById("device-select")
+        .addEventListener("change", function () {
+          selectedDevice = this.value;
+          // Reset dữ liệu khi đổi thiết bị
+          labels.length = 0;
+          voltageData.length = 0;
+          currentData.length = 0;
+          voltageChart.update("none");
+          currentChart.update("none");
+        });
+
+      // --- Helpers ---
+      // Chuẩn hoá payload: hỗ trợ cả device1..device4 và d1..d4
+      function normalizePayload(obj) {
+        const out = {};
+        const map = {
+          d1: "device1",
+          d2: "device2",
+          d3: "device3",
+          d4: "device4",
+        };
+        // Nếu đã là device1..device4 thì giữ nguyên
+        ["device1", "device2", "device3", "device4"].forEach((k) => {
+          if (obj && obj[k]) out[k] = obj[k];
+        });
+        // Nếu là d1..d4 thì đổi tên sang device*
+        Object.keys(map).forEach((k) => {
+          if (obj && obj[k]) out[map[k]] = obj[k];
+        });
+        return out;
+      }
+
+      // Cắt chuỗi "Data: {...}" -> "{...}", đồng thời xử lý nhiều dòng
+      function extractJsonStrings(rawText) {
+        return rawText
+          .split(/\r?\n+/) // nếu server gửi nhiều JSON mỗi dòng
+          .map((s) => s.replace(/^Data:\s*/i, "").trim())
+          .filter((s) => s.length);
+      }
+
+      // Cập nhật chart
+      function pushPoint(v, i) {
+        const timeLabel = new Date().toLocaleTimeString("vi-VN");
+        if (labels.length >= MAX_POINTS) {
+          labels.shift();
+          voltageData.shift();
+          currentData.shift();
+        }
+        labels.push(timeLabel);
+        voltageData.push(v);
+        currentData.push(i);
+        voltageChart.update("none");
+        currentChart.update("none");
+      }
+
+      // --- WebSocket ---
+      const socket = new WebSocket("ws://localhost:81"); // Kết nối với server giả lập local
+
+      socket.onopen = () => console.log("[WS] connected");
+      socket.onclose = (e) => console.warn("[WS] closed", e.code, e.reason);
+      socket.onerror = (e) => console.error("[WS] error", e);
+
+      socket.onmessage = async (event) => {
+        try {
+          const text =
+            event.data instanceof Blob
+              ? await event.data.text()
+              : String(event.data || "");
+          const jsonStrings = extractJsonStrings(text);
+
+          for (const s of jsonStrings) {
+            let payload;
+            try {
+              payload = JSON.parse(s);
+            } catch (err) {
+              console.warn("[WS] Không parse được JSON:", s, err);
+              continue;
+            }
+
+            const data = normalizePayload(payload);
+            const dev = data[selectedDevice];
+            if (!dev) {
+              // Nếu key khác, log để bạn kiểm tra
+              console.warn(
+                `[WS] Không thấy dữ liệu cho "${selectedDevice}" trong`,
+                data
+              );
+              continue;
+            }
+
+            const v = Number(dev.v);
+            const i = Number(dev.i);
+            if (Number.isFinite(v) && Number.isFinite(i)) {
+              pushPoint(v, i);
+            } else {
+              console.warn("[WS] Giá trị v/i không hợp lệ:", dev);
+            }
+          }
+        } catch (e) {
+          console.error("Lỗi xử lý dữ liệu:", e);
+        }
+      };
+    </script>
+  </body>
+</html>
